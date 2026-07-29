@@ -24,10 +24,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"6.824/labgob"
-	"6.824/labrpc"
-	"6.824/raft"
-	"6.824/shardctrler"
+	"raft-scheduler/labgob"
+	"raft-scheduler/labrpc"
+	"raft-scheduler/raft"
+	"raft-scheduler/shardctrler"
 )
 
 const ApplyTimeout = 500 * time.Millisecond

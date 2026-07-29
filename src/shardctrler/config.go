@@ -1,7 +1,7 @@
 package shardctrler
 
-import "6.824/labrpc"
-import "6.824/raft"
+import "raft-scheduler/labrpc"
+import "raft-scheduler/raft"
 import "testing"
 import "os"
 

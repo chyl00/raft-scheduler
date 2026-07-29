@@ -1,7 +1,7 @@
 package kvraft
 
 import (
-	"6.824/labrpc"
+	"raft-scheduler/labrpc"
 	"crypto/rand"
 	"math/big"
 	"sync"

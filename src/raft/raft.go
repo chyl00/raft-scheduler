@@ -1,8 +1,8 @@
 package raft
 
 import (
-	"6.824/labgob"
-	"6.824/labrpc"
+	"raft-scheduler/labgob"
+	"raft-scheduler/labrpc"
 	"bytes"
 	"math/rand"
 	"sync"
@@ -11,18 +11,20 @@ import (
 )
 
 const (
-	StateFollower = iota
-	StateCandidate
-	StateLeader
+	StateFollower = iota // 0
+	StateCandidate       // 1
+	StateLeader          // 2
 )
 
 const (
+	// 心跳间隔
 	HeartbeatInterval  = 100 * time.Millisecond
+	// 选举超时时间
 	ElectionTimeoutMin = 300
 	ElectionTimeoutMax = 500
 )
 
-// raft -> stateMachine
+// raft日志共识层 -> stateMachine状态机应用 RPC消息
 type ApplyMsg struct {
 	CommandValid bool
 	Command      interface{}

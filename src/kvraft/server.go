@@ -1,9 +1,9 @@
 package kvraft
 
 import (
-	"6.824/labgob"
-	"6.824/labrpc"
-	"6.824/raft"
+	"raft-scheduler/labgob"
+	"raft-scheduler/labrpc"
+	"raft-scheduler/raft"
 	"bytes"
 	"log"
 	"sync"

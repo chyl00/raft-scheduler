@@ -1,3 +1,3 @@
-module 6.824
+module raft-scheduler
 
-go 1.15
+go 1.25.2

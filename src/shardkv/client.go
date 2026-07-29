@@ -1,8 +1,8 @@
 package shardkv
 
 import (
-	"6.824/labrpc"
-	"6.824/shardctrler"
+	"raft-scheduler/labrpc"
+	"raft-scheduler/shardctrler"
 	"crypto/rand"
 	"math/big"
 	"sync"
