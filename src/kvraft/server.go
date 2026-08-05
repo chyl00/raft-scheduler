@@ -1,11 +1,11 @@
 package kvraft
 
 import (
+	"bytes"
+	"log"
 	"raft-scheduler/labgob"
 	"raft-scheduler/labrpc"
 	"raft-scheduler/raft"
-	"bytes"
-	"log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,12 +49,6 @@ type lastReply struct {
 }
 
 // ==================== notifyEntry：带身份标识的等待项 ====================
-//
-// Bug1 修复：用 clientId+seqId 标识 channel 归属。
-// 新请求注册前检查 index 是否已被占用（极少发生），
-// apply 时只通知 clientId+seqId 匹配的 channel，
-// 避免 leader 切换后同一 index 被不同请求覆盖。
-//
 
 type notifyEntry struct {
 	clientId int64
@@ -80,7 +74,6 @@ type KVServer struct {
 }
 
 // ==================== RPC Handler: Get ====================
-
 func (kv *KVServer) Get(args *GetArgs, reply *GetReply) {
 	op := Op{
 		OpType:   "Get",
@@ -94,7 +87,6 @@ func (kv *KVServer) Get(args *GetArgs, reply *GetReply) {
 }
 
 // ==================== RPC Handler: PutAppend ====================
-
 func (kv *KVServer) PutAppend(args *PutAppendArgs, reply *PutAppendReply) {
 	op := Op{
 		OpType:   args.Op,
@@ -119,6 +111,12 @@ func (kv *KVServer) submitAndWait(op Op) (Err, string) {
 
 	kv.mu.Lock()
 	// Bug1 修复：若该 index 已有等待项（极少情况），通知旧的 WrongLeader
+	/* Bug发生情景：
+	首先有一个命令提交到了Raft日志层，但是leader变更了，
+	后面的命令传到了新的Leader日志中，
+	新Leader的全局索引小于index，所以随着新命令的到来，
+	index又被返回，发现index在map中有旧值。
+	*/
 	if old, exists := kv.notifyChans[index]; exists {
 		old.ch <- applyResult{Err: ErrWrongLeader}
 	}
@@ -179,14 +177,17 @@ func (kv *KVServer) applier() {
 		var result applyResult
 		result.ClientId = op.ClientId
 		result.SeqId = op.SeqId
-
+		// 已应用过该命令
 		if last, dup := kv.dupTable[op.ClientId]; dup && last.SeqId >= op.SeqId {
 			result.Err = last.Reply.Err
 			result.Value = last.Reply.Value
+			// 未应用过该命令
 		} else {
 			r := kv.applyOp(op)
 			result.Err = r.Err
 			result.Value = r.Value
+			// 非 Get 操作，需要记录到去重表，确保幂等保证
+			// Get 天然满足幂等性
 			if op.OpType != "Get" {
 				kv.dupTable[op.ClientId] = lastReply{SeqId: op.SeqId, Reply: result}
 			}
@@ -198,7 +199,7 @@ func (kv *KVServer) applier() {
 			e.clientId == op.ClientId && e.seqId == op.SeqId {
 			notifyCh = e.ch
 		}
-
+		// 检查日志长度是否超过最大限制
 		needSnapshot := kv.maxraftstate != -1 &&
 			kv.persister.RaftStateSize() >= kv.maxraftstate
 

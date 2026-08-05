@@ -1,30 +1,31 @@
 package raft
 
 import (
-	"raft-scheduler/labgob"
-	"raft-scheduler/labrpc"
 	"bytes"
 	"math/rand"
+	"raft-scheduler/labgob"
+	"raft-scheduler/labrpc"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
 const (
-	StateFollower = iota // 0
-	StateCandidate       // 1
-	StateLeader          // 2
+	StateFollower  = iota // 0
+	StateCandidate        // 1
+	StateLeader           // 2
 )
 
 const (
 	// 心跳间隔
-	HeartbeatInterval  = 100 * time.Millisecond
+	HeartbeatInterval = 100 * time.Millisecond
 	// 选举超时时间
 	ElectionTimeoutMin = 300
 	ElectionTimeoutMax = 500
 )
 
 // raft日志共识层 -> stateMachine状态机应用 RPC消息
+// 命令 or 快照
 type ApplyMsg struct {
 	CommandValid bool
 	Command      interface{}
@@ -62,6 +63,8 @@ type Raft struct {
 
 	nextIndex  []int
 	matchIndex []int
+	// 用于判断是否达到多数派，从而推进 commitIndex。
+	// 当 matchIndex[i] >= commitIndex 且多数派确认时，可提升 commitIndex。
 
 	electionTimer  *time.Timer
 	heartbeatTimer *time.Timer
@@ -159,7 +162,7 @@ func (rf *Raft) readPersist(data []byte) {
 }
 
 // ==================== 2D 快照 ====================
-
+// 安装快照 状态机调用
 func (rf *Raft) CondInstallSnapshot(lastIncludedTerm int, lastIncludedIndex int, snapshot []byte) bool {
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
@@ -194,6 +197,7 @@ func (rf *Raft) CondInstallSnapshot(lastIncludedTerm int, lastIncludedIndex int,
 	return true
 }
 
+// 生成快照 状态机调用
 func (rf *Raft) Snapshot(index int, snapshot []byte) {
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
@@ -644,7 +648,7 @@ func (rf *Raft) tryCommit() {
 }
 
 // ==================== 2B Start ====================
-
+// 提交命令 状态机调用
 func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
@@ -673,48 +677,48 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 // ==================== Apply 协程 ====================
 
 func (rf *Raft) applier() {
-    for !rf.killed() {
-        rf.mu.Lock()
-        for rf.lastApplied >= rf.commitIndex {
-            rf.applyCond.Wait()
-        }
+	for !rf.killed() {
+		rf.mu.Lock()
+		for rf.lastApplied >= rf.commitIndex {
+			rf.applyCond.Wait()
+		}
 
-        commitIndex := rf.commitIndex
-        lastApplied := rf.lastApplied
-        lastIncludedIndex := rf.lastIncludedIndex   // ← 保存一份快照
+		commitIndex := rf.commitIndex
+		lastApplied := rf.lastApplied
+		lastIncludedIndex := rf.lastIncludedIndex // ← 保存一份快照
 
-        entries := make([]LogEntry, 0)
-        startIdx := lastApplied + 1
-        for i := startIdx; i <= commitIndex; i++ {
-            if i <= lastIncludedIndex {              // ← 在锁内使用拷贝，也可以继续用 local var
-                continue
-            }
-            si := rf.toSliceIndex(i)
-            if si < 0 || si >= len(rf.log) {
-                break
-            }
-            entries = append(entries, rf.log[si])
-        }
-        rf.mu.Unlock()
+		entries := make([]LogEntry, 0)
+		startIdx := lastApplied + 1
+		for i := startIdx; i <= commitIndex; i++ {
+			if i <= lastIncludedIndex { // ← 在锁内使用拷贝，也可以继续用 local var
+				continue
+			}
+			si := rf.toSliceIndex(i)
+			if si < 0 || si >= len(rf.log) {
+				break
+			}
+			entries = append(entries, rf.log[si])
+		}
+		rf.mu.Unlock()
 
-        for i, entry := range entries {
-            globalIdx := startIdx + i
-            if globalIdx <= lastIncludedIndex {      // ← 使用局部变量，无锁安全
-                continue
-            }
-            rf.applyCh <- ApplyMsg{
-                CommandValid: true,
-                Command:      entry.Command,
-                CommandIndex: globalIdx,
-            }
-        }
+		for i, entry := range entries {
+			globalIdx := startIdx + i
+			if globalIdx <= lastIncludedIndex { // ← 使用局部变量，无锁安全
+				continue
+			}
+			rf.applyCh <- ApplyMsg{
+				CommandValid: true,
+				Command:      entry.Command,
+				CommandIndex: globalIdx,
+			}
+		}
 
-        rf.mu.Lock()
-        if commitIndex > rf.lastApplied {
-            rf.lastApplied = commitIndex
-        }
-        rf.mu.Unlock()
-    }
+		rf.mu.Lock()
+		if commitIndex > rf.lastApplied {
+			rf.lastApplied = commitIndex
+		}
+		rf.mu.Unlock()
+	}
 }
 
 // ==================== ticker & heartbeat ====================
@@ -756,7 +760,17 @@ func (rf *Raft) ticker() {
 }
 
 // ==================== Make ====================
+/*
+Make 初始化一个 Raft 服务器。
+1、输入参数：
+peers: 服务器列表，包含当前服务器
+me: 当前服务器的索引
+persister: 用于持久化状态的结构体
+applyCh: 用于传递 ApplyMsg 的通道
+2、返回值：
+Raft: 初始化后的 Raft 服务器实例
 
+*/
 func Make(peers []*labrpc.ClientEnd, me int,
 	persister *Persister, applyCh chan ApplyMsg) *Raft {
 
@@ -770,12 +784,13 @@ func Make(peers []*labrpc.ClientEnd, me int,
 	rf.currentTerm = 0
 	rf.votedFor = -1
 	rf.log = make([]LogEntry, 0)
-
+	// 快照索引
 	rf.lastIncludedIndex = 0
 	rf.lastIncludedTerm = 0
+	// 状态机索引
 	rf.commitIndex = 0
 	rf.lastApplied = 0
-
+	// 其他节点已完成复制的日志索引
 	rf.nextIndex = make([]int, len(peers))
 	rf.matchIndex = make([]int, len(peers))
 

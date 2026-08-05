@@ -1,19 +1,22 @@
 package kvraft
 
 import (
-	"raft-scheduler/labrpc"
 	"crypto/rand"
 	"math/big"
+	"raft-scheduler/labrpc"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
 type Clerk struct {
+	// 服务器列表
 	servers []*labrpc.ClientEnd
-
+	// 客户端 ID
 	clientId int64
-	seqId    int64
+	// 序列号
+	seqId int64
+	// leader 节点ID
 	leaderId int
 }
 
@@ -42,7 +45,14 @@ func genClientId() int64 {
 		clientIdRand = randBits(22)
 		clientIdCounter = 0
 	} else {
-		clientIdCounter = (clientIdCounter + 1) & 0x3FF
+		clientIdCounter++
+		// 每秒最多生成 1024 个 clientId
+		// 超过后，重新采样随机数
+		if clientIdCounter >= 1024 {
+			clientIdRand = randBits(22)
+			clientIdCounter = 0
+		}
+		// 在每秒内产生43亿个 clientId，必然会发生碰撞。
 	}
 
 	return (now << 32) | (clientIdRand << 10) | clientIdCounter
@@ -70,6 +80,18 @@ func (ck *Clerk) nextSeq() int64 {
 
 // ==================== Get ====================
 
+// Get 向 KV 集群发起一次读操作，返回 key 对应的 value。
+//
+// 流程：
+//  1. 生成递增的 SeqId，与服务端重复请求去重
+//  2. 向当前猜测的 leader 节点发送 Get RPC
+//  3. 根据响应决定下一步：
+//     - OK: 返回 value
+//     - ErrNoKey: key 不存在，返回空串
+//     - ErrWrongLeader: 当前节点不是 leader，轮转到下一个节点重试
+//     - ErrTimeout: 请求超时，不轮转，用相同 SeqId 继续重试同一节点
+//     （因为请求可能已被 leader 提交，只是响应丢失，重试依赖于 dupTable 幂等）
+//  4. RPC 调用彻底失败（网络断开），轮转到下一个节点
 func (ck *Clerk) Get(key string) string {
 	seq := ck.nextSeq()
 	args := &GetArgs{
@@ -81,7 +103,7 @@ func (ck *Clerk) Get(key string) string {
 	for {
 		reply := &GetReply{}
 		ok := ck.servers[ck.leaderId].Call("KVServer.Get", args, reply)
-
+		// 接到响应后，根据错误码判断下一步操作
 		if ok {
 			switch reply.Err {
 			case OK:
@@ -92,7 +114,6 @@ func (ck *Clerk) Get(key string) string {
 				// 明确告知不是 leader，换下一台
 				ck.leaderId = (ck.leaderId + 1) % len(ck.servers)
 			case ErrTimeout:
-				// Bug3 修复：超时不代表未 apply，用相同 SeqId 继续等待同一 server。
 				// 若该 server 其实不是 leader，它会返回 ErrWrongLeader，届时再换。
 			}
 		} else {

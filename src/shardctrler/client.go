@@ -1,13 +1,14 @@
 package shardctrler
 
 import (
-	"raft-scheduler/labrpc"
 	"crypto/rand"
 	"math/big"
+	"raft-scheduler/labrpc"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
 // shardctrler 主要负责管理配置文件
 // shardkv 主要是负责管理分片数据
 // raft 主要是负责日志数据的同步
@@ -31,14 +32,24 @@ var (
 func genClientId() int64 {
 	clientIdMu.Lock()
 	defer clientIdMu.Unlock()
+
 	now := time.Now().Unix()
+
 	if now != clientIdLastSec {
 		clientIdLastSec = now
 		clientIdRand = randBits(22)
 		clientIdCounter = 0
 	} else {
-		clientIdCounter = (clientIdCounter + 1) & 0x3FF
+		clientIdCounter++
+		// 每秒最多生成 1024 个 clientId
+		// 超过后，重新采样随机数
+		if clientIdCounter >= 1024 {
+			clientIdRand = randBits(22)
+			clientIdCounter = 0
+		}
+		// 在每秒内产生43亿个 clientId，必然会发生碰撞。
 	}
+
 	return (now << 32) | (clientIdRand << 10) | clientIdCounter
 }
 
