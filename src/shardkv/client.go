@@ -1,22 +1,22 @@
 package shardkv
 
 import (
+	"crypto/rand"
+	"hash/fnv"
+	"math/big"
 	"raft-scheduler/labrpc"
 	"raft-scheduler/shardctrler"
-	"crypto/rand"
-	"math/big"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
+// key2shard 使用 FNV-1a 哈希将 key 映射到分片 [0, NShards)。
+// 相比仅取首字符，FNV-1a 分布更均匀，且空字符串安全（返回 shard 0）。
 func key2shard(key string) int {
-	shard := 0
-	if len(key) > 0 {
-		shard = int(key[0])
-	}
-	shard %= shardctrler.NShards
-	return shard
+	h := fnv.New32a()
+	h.Write([]byte(key))
+	return int(h.Sum32()) % shardctrler.NShards
 }
 
 // ==================== clientId 生成器 ====================
@@ -32,14 +32,24 @@ var (
 func genClientId() int64 {
 	clientIdMu.Lock()
 	defer clientIdMu.Unlock()
+
 	now := time.Now().Unix()
+
 	if now != clientIdLastSec {
 		clientIdLastSec = now
 		clientIdRand = randBits(22)
 		clientIdCounter = 0
 	} else {
-		clientIdCounter = (clientIdCounter + 1) & 0x3FF
+		clientIdCounter++
+		// 每秒最多生成 1024 个 clientId
+		// 超过后，重新采样随机数
+		if clientIdCounter >= 1024 {
+			clientIdRand = randBits(22)
+			clientIdCounter = 0
+		}
+		// 在每秒内产生43亿个 clientId，必然会发生碰撞。
 	}
+
 	return (now << 32) | (clientIdRand << 10) | clientIdCounter
 }
 

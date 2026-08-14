@@ -67,7 +67,11 @@ type notifyEntry struct {
 }
 
 // ==================== ShardCtrler ====================
-
+// 该部分实际上也就是一个分布式协调器，负责协调所有节点的配置更新
+// 使用RAFT做共识算法
+// 接受命令（Join Leave Move Query ） 传命令给RAFT节点（创建ch通道接收applier协程的返回结果）
+// RAFT日志复制 通过applyCh提交给状态机应用 应用后进行传给ch
+// 没问题就返回结果给客户端
 type ShardCtrler struct {
 	mu      sync.Mutex
 	me      int
@@ -75,8 +79,8 @@ type ShardCtrler struct {
 	applyCh chan raft.ApplyMsg
 	dead    int32
 
-	configs  []Config             // 配置历史，index 即 config num
-	dupTable map[int64]lastReply  // 幂等性去重表
+	configs     []Config            // 配置历史，index 即 config num
+	dupTable    map[int64]lastReply // 幂等性去重表
 	notifyChans map[int]notifyEntry
 }
 
