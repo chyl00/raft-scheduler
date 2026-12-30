@@ -1,4 +1,7 @@
-pkg/
-api.key
-.api.key.trimmed
-*-handin.tar.gz
+bin/
+data/
+*.db
+*.log
+*.out
+.env
+coverage.out

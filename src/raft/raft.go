@@ -3,8 +3,8 @@ package raft
 import (
 	"bytes"
 	"math/rand"
-	"raft-scheduler/labgob"
-	"raft-scheduler/labrpc"
+	"raft-scheduler/src/labgob"
+	"raft-scheduler/src/labrpc"
 	"sync"
 	"sync/atomic"
 	"time"

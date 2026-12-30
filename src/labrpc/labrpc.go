@@ -49,7 +49,7 @@ package labrpc
 //   pass svc to srv.AddService()
 //
 
-import "raft-scheduler/labgob"
+import "raft-scheduler/src/labgob"
 import "bytes"
 import "reflect"
 import "sync"
