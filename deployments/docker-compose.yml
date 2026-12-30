@@ -1,0 +1,92 @@
+services:
+  node0:
+    build:
+      context: ..
+      dockerfile: deployments/Dockerfile
+    command:
+      - -id=0
+      - -raft-addr=:9000
+      - -http-addr=:8080
+      - -peers=node0:9000,node1:9000,node2:9000
+      - -http-peers=http://node0:8080,http://node1:8080,http://node2:8080
+      - -data-dir=/data
+    ports:
+      - "18080:8080"
+    volumes:
+      - node0_data:/data
+
+  node1:
+    build:
+      context: ..
+      dockerfile: deployments/Dockerfile
+    command:
+      - -id=1
+      - -raft-addr=:9000
+      - -http-addr=:8080
+      - -peers=node0:9000,node1:9000,node2:9000
+      - -http-peers=http://node0:8080,http://node1:8080,http://node2:8080
+      - -data-dir=/data
+    ports:
+      - "18081:8080"
+    volumes:
+      - node1_data:/data
+
+  node2:
+    build:
+      context: ..
+      dockerfile: deployments/Dockerfile
+    command:
+      - -id=2
+      - -raft-addr=:9000
+      - -http-addr=:8080
+      - -peers=node0:9000,node1:9000,node2:9000
+      - -http-peers=http://node0:8080,http://node1:8080,http://node2:8080
+      - -data-dir=/data
+    ports:
+      - "18082:8080"
+    volumes:
+      - node2_data:/data
+
+  worker1:
+    build:
+      context: ..
+      dockerfile: deployments/Dockerfile
+    entrypoint: ["/usr/local/bin/worker"]
+    command:
+      - -id=worker-1
+      - -endpoints=http://node0:8080,http://node1:8080,http://node2:8080
+      - -queue=default
+    depends_on:
+      - node0
+      - node1
+      - node2
+
+  worker2:
+    build:
+      context: ..
+      dockerfile: deployments/Dockerfile
+    entrypoint: ["/usr/local/bin/worker"]
+    command:
+      - -id=worker-2
+      - -endpoints=http://node1:8080,http://node2:8080,http://node0:8080
+      - -queue=default
+    depends_on:
+      - node0
+      - node1
+      - node2
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "19090:9090"
+    depends_on:
+      - node0
+      - node1
+      - node2
+
+volumes:
+  node0_data:
+  node1_data:
+  node2_data:
